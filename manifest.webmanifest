@@ -1,7 +1,7 @@
 {
-  "name": "se-uppsagning",
-  "short_name": "se-uppsagning",
-  "lang": "en",
+  "name": "LAS & Hyra (SE)",
+  "short_name": "LAS & Hyra",
+  "lang": "sv",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

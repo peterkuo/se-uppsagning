@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="sv" data-region="SE">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="author" content="TaiOne">
   <meta name="theme-color" content="#f5f3ec">
-  <meta name="description" content="se-uppsagning — a simple offline counter for phones, tablets and desktops.">
+  <meta name="description" content="Calculate Swedish LAS § 11 statutory employment notice (1–6 months by tenure) and 3-calendar-month apartment lease end dates (12 kap. JB). 100% local and offline.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="se-uppsagning">
-  <meta property="og:description" content="se-uppsagning — a simple offline counter for phones, tablets and desktops.">
-  <title>se-uppsagning</title>
+  <meta property="og:title" content="SE LAS Notice &amp; Lease Date">
+  <meta property="og:description" content="Swedish LAS § 11 employment notice (1–6 months) and 3-calendar-month apartment lease notice date calculator with printable A4 letter.">
+  <title>SE LAS Notice &amp; Lease Date</title>
   <!-- web:head -->
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/app-192.png">
@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./version.js"></script>
   <script defer src="./locales.js"></script>
+  <script defer src="./calc.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./site.js"></script>
   <script defer src="./download.js"></script>
@@ -25,58 +26,337 @@
 </head>
 <body>
   <main>
-    <header>
-      <strong dir="ltr">se-uppsagning</strong>
-      <small id="version" dir="ltr"></small>
-      <button id="help" aria-label="Help" aria-haspopup="dialog">?</button>
+    <header class="app-header">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="17" rx="2.5"></rect>
+          <path d="M8 2v4M16 2v4M3 10h18M9 15l2 2 4-4"></path>
+        </svg>
+        <strong data-text="appTitle">LAS &amp; Hyra</strong>
+        <span class="region-pill" dir="ltr">SE</span>
+        <small class="meta-ver" dir="ltr"><span id="version"></span> · <span data-text="betaBadge">Beta</span> <span class="byline">by TaiOne</span></small>
+      </div>
+      <button id="help" type="button" aria-label="Help &amp; Settings" aria-haspopup="dialog">?</button>
     </header>
-    <output id="value" dir="ltr">0</output>
-    <section dir="ltr">
-      <button id="subtract" aria-label="−1">−</button>
-      <button id="add" aria-label="+1">+</button>
-    </section>
-    <button id="reset" data-text="clear">Clear</button>
-  </main>
-  <dialog aria-labelledby="guide">
-    <form method="dialog">
-      <h2 id="guide" data-text="help">Help</h2>
-      <button id="close" aria-label="Close">×</button>
-    </form>
-    <div class="lang-row">
-      <label for="language" data-text="language">Language</label>
-      <select id="language" aria-label="Language"></select>
+
+    <div id="lawReviewBanner" class="review-banner" role="status" hidden>
+      <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M12 8v5M12 16h.01"></path>
+      </svg>
+      <span data-text="lawReviewWarn"></span>
     </div>
-    <button id="share" type="button" data-text="share">Share</button>
+
+    <div class="mobile-strip tabular" aria-live="polite">
+      <div class="strip-cell">
+        <span class="strip-k" data-text="stripWork">Sista arbetsdag</span>
+        <strong id="stripEmpEnd" dir="ltr">—</strong>
+      </div>
+      <div class="strip-cell">
+        <span class="strip-k" data-text="stripLease">Hyra upphör</span>
+        <strong id="stripLeaseEnd" dir="ltr">—</strong>
+      </div>
+      <div class="strip-cell">
+        <span class="strip-k" data-text="stripOverlap">Överlapp</span>
+        <strong id="stripOverlap" dir="ltr">—</strong>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button id="tabLas" type="button" role="tab" aria-selected="true" aria-controls="panelLas" data-text="tabLas">1. Jobb (LAS)</button>
+      <button id="tabLease" type="button" role="tab" aria-selected="false" aria-controls="panelLease" data-text="tabLease">2. Bostad (JB)</button>
+      <button id="tabResults" type="button" role="tab" aria-selected="false" aria-controls="panelResults" data-text="tabResults">3. Datum &amp; A4</button>
+    </nav>
+
+    <div class="workspace">
+      <div class="left-col">
+        <section id="panelLas" class="panel is-active" aria-labelledby="tabLas">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h1 class="card-title" data-text="lasCardTitle">Anställning (LAS 11 §)</h1>
+                <p class="card-sub" data-text="lasCardSub">Uppsägningstid efter sammanlagd anställningstid</p>
+              </div>
+              <span class="law-pill" dir="ltr">SFS 1982:80</span>
+            </div>
+
+            <div class="seg-group" role="group" aria-labelledby="initiatorLabel">
+              <span id="initiatorLabel" class="sr-only" data-text="initiatorLabel">Vem säger upp?</span>
+              <button id="modeEmployer" type="button" class="seg-btn is-selected" data-text="modeEmployer">Arbetsgivare (1–6 mån)</button>
+              <button id="modeEmployee" type="button" class="seg-btn" data-text="modeEmployee">Egen uppsägning (1 mån)</button>
+            </div>
+
+            <div class="grid-2">
+              <label class="field">
+                <span data-text="empStartLabel">Anställningsdatum</span>
+                <input id="empStart" type="date" size="1" dir="ltr">
+              </label>
+              <label class="field">
+                <span data-text="empNoticeLabel">Uppsägningsdatum (mottagen)</span>
+                <input id="empNoticeDate" type="date" size="1" dir="ltr">
+              </label>
+            </div>
+
+            <div class="tiers-box">
+              <div class="tiers-title" data-text="lasTiersTitle">Lagstadgad trappa (arbetsgivare)</div>
+              <div id="lasTierGrid" class="tiers-grid tabular">
+                <div class="tier-chip" data-tier="lt2"><span data-text="tier_lt2">&lt; 2 år</span><strong>1</strong></div>
+                <div class="tier-chip" data-tier="y2to4"><span data-text="tier_y2to4">2–4 år</span><strong>2</strong></div>
+                <div class="tier-chip" data-tier="y4to6"><span data-text="tier_y4to6">4–6 år</span><strong>3</strong></div>
+                <div class="tier-chip" data-tier="y6to8"><span data-text="tier_y6to8">6–8 år</span><strong>4</strong></div>
+                <div class="tier-chip" data-tier="y8to10"><span data-text="tier_y8to10">8–10 år</span><strong>5</strong></div>
+                <div class="tier-chip" data-tier="ge10"><span data-text="tier_ge10">≥ 10 år</span><strong>6</strong></div>
+              </div>
+            </div>
+
+            <details id="lasExceptions" class="fold-sec">
+              <summary data-text="lasExceptionsSum">Kollektivavtal &amp; undantag (valfritt)</summary>
+              <div class="fold-body">
+                <label class="field">
+                  <span data-text="agreedMonthsLabel">Avtalad uppsägningstid</span>
+                  <select id="agreedMonths"></select>
+                </label>
+                <label class="check-row">
+                  <input id="lasMonthEnd" type="checkbox">
+                  <span data-text="lasMonthEndLabel">Räkna till månadsskifte (om avtalat)</span>
+                </label>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section id="panelLease" class="panel" aria-labelledby="tabLease">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title" data-text="leaseCardTitle">Bostad (12 kap. Jordabalken)</h2>
+                <p class="card-sub" data-text="leaseCardSub">3 kalendermånader från närmaste månadsskifte</p>
+              </div>
+              <span class="law-pill" dir="ltr">JB 12 kap.</span>
+            </div>
+
+            <div class="date-sync-row">
+              <label class="field">
+                <span data-text="leaseNoticeLabel">Uppsägning av lägenhet (mottagen)</span>
+                <input id="leaseNoticeDate" type="date" size="1" dir="ltr">
+              </label>
+              <button id="alignLeaseBtn" type="button" class="btn-secondary btn-inline" data-text="alignLeaseBtn">Synka med jobb</button>
+            </div>
+
+            <label class="field">
+              <span data-text="monthlyRentLabel">Månadshyra i SEK (valfritt)</span>
+              <input id="monthlyRent" type="text" inputmode="numeric" autocomplete="off" size="1" dir="ltr" placeholder="12500">
+            </label>
+
+            <details id="leaseExceptions" class="fold-sec">
+              <summary data-text="leaseExceptionsSum">Upplåtelseform &amp; brevuppgifter (valfritt)</summary>
+              <div class="fold-body">
+                <label class="field">
+                  <span data-text="leaseTypeLabel">Typ av hyresavtal</span>
+                  <select id="leaseType">
+                    <option value="hyresratt" data-text="leaseHyresratt">Hyresrätt (12 kap. JB — 3 mån)</option>
+                    <option value="privatuthyrning" data-text="leasePrivat">Privatuthyrning / 2:a hand (Lag 2012:978 — 1 mån)</option>
+                  </select>
+                </label>
+                <div class="grid-2">
+                  <label class="field">
+                    <span data-text="tenantNameLabel">Ditt namn (för utskrift)</span>
+                    <input id="tenantName" type="text" size="1" autocomplete="name">
+                  </label>
+                  <label class="field">
+                    <span data-text="landlordNameLabel">Hyresvärd / bostadsbolag</span>
+                    <input id="landlordName" type="text" size="1" autocomplete="organization">
+                  </label>
+                </div>
+                <label class="field">
+                  <span data-text="aptAddressLabel">Lägenhetens adress &amp; nr</span>
+                  <input id="aptAddress" type="text" size="1" autocomplete="street-address">
+                </label>
+              </div>
+            </details>
+
+            <div class="utility-actions">
+              <button id="loadSampleBtn" type="button" class="btn-secondary" data-text="loadSample">Ladda exempel</button>
+              <button id="resetBtn" type="button" class="btn-ghost-danger" data-text="resetBtn">Återställ</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section id="panelResults" class="panel right-col" aria-labelledby="tabResults">
+        <div class="card results-card">
+          <div class="action-bar">
+            <button id="printBtn" type="button" class="btn-primary">
+              <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                <rect x="6" y="14" width="12" height="7"></rect>
+              </svg>
+              <span data-text="printBtn">Skriv ut / PDF</span>
+            </button>
+            <button id="copySummaryBtn" type="button" class="btn-secondary" data-text="copySummaryBtn">Kopiera datum</button>
+            <button id="copyLetterBtn" type="button" class="btn-secondary" data-text="copyLetterBtn">Kopiera brev</button>
+          </div>
+
+          <div class="metrics-grid tabular">
+            <div class="metric-card">
+              <span class="metric-label" data-text="resEmpTitle">Sista anställningsdag</span>
+              <strong id="resEmpEnd" class="metric-val" dir="ltr">—</strong>
+              <span id="resEmpMeta" class="metric-meta"></span>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label" data-text="resLeaseTitle">Hyresavtalet upphör</span>
+              <strong id="resLeaseEnd" class="metric-val" dir="ltr">—</strong>
+              <span id="resLeaseMeta" class="metric-meta"><span id="resLeaseRuleText"></span> · <span class="nowrap" id="resLeaseCutoffText" dir="ltr"></span></span>
+            </div>
+            <div class="metric-card is-accent">
+              <span class="metric-label" data-text="resOverlapTitle">Överlapp / glapp</span>
+              <strong id="resOverlap" class="metric-val" dir="ltr">—</strong>
+              <span id="resOverlapMeta" class="metric-meta"></span>
+            </div>
+          </div>
+
+          <p id="resVerdict" class="verdict"></p>
+
+          <div id="timelineBox" class="timeline-box" aria-hidden="true">
+            <div class="tl-track">
+              <div id="tlWorkBar" class="tl-bar tl-work"></div>
+              <div id="tlLeaseBar" class="tl-bar tl-lease"></div>
+            </div>
+            <div class="tl-legend tabular">
+              <span><i class="dot dot-work"></i><span data-text="tlWorkEnd">Sista dag jobb</span>: <b id="tlWorkDate" dir="ltr">—</b></span>
+              <span><i class="dot dot-lease"></i><span data-text="tlLeaseEnd">Hyra upphör</span>: <b id="tlLeaseDate" dir="ltr">—</b></span>
+            </div>
+          </div>
+        </div>
+
+        <details id="a4PreviewFold" class="a4-fold">
+          <summary data-text="a4PreviewSum">A4-tabell &amp; svensk uppsägningsmall (klar för utskrift)</summary>
+          <article id="printSheet" class="print-sheet" aria-label="Printable A4 Summary">
+            <div class="doc-head">
+              <div class="doc-title" data-text="docTitle">SAMMANSTÄLLNING &amp; UPPSÄGNING (SE)</div>
+              <span class="doc-region tabular" dir="ltr">SE · LAS 11 § &amp; JB 12 kap.</span>
+            </div>
+
+            <h3 class="doc-sub" data-text="docStatutory">Lagrum &amp; tidplan</h3>
+            <table class="doc-table tabular">
+              <thead>
+                <tr>
+                  <th data-text="docColItem">Moment</th>
+                  <th data-text="docColRule">Regel</th>
+                  <th class="num" data-text="docColDate">Datum</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-text="docRowEmpStart">Anställningens start</td>
+                  <td>LAS 11 §</td>
+                  <td id="docEmpStart" class="num" dir="ltr">—</td>
+                </tr>
+                <tr>
+                  <td data-text="docRowEmpNotice">Uppsägning jobb</td>
+                  <td id="docEmpRule">—</td>
+                  <td id="docEmpNotice" class="num" dir="ltr">—</td>
+                </tr>
+                <tr class="row-em">
+                  <td data-text="docRowEmpEnd">Sista anställningsdag</td>
+                  <td>Lag (1930:173) 1 §</td>
+                  <td id="docEmpEnd" class="num" dir="ltr">—</td>
+                </tr>
+                <tr>
+                  <td data-text="docRowLeaseNotice">Uppsägning bostad</td>
+                  <td id="docLeaseRule">12 kap. 4–5 §§ JB</td>
+                  <td id="docLeaseNotice" class="num" dir="ltr">—</td>
+                </tr>
+                <tr>
+                  <td data-text="docRowLeaseCutoff">Brytdatum innevarande månad</td>
+                  <td data-text="tlMonthEnd">Månadsskifte</td>
+                  <td id="docLeaseCutoff" class="num" dir="ltr">—</td>
+                </tr>
+                <tr class="row-em">
+                  <td data-text="docRowLeaseEnd">Sista hyresdag</td>
+                  <td id="docLeaseEndRule">3 kalendermånader</td>
+                  <td id="docLeaseEnd" class="num" dir="ltr">—</td>
+                </tr>
+                <tr>
+                  <td data-text="docRowOverlap">Skillnad jobb / bostad</td>
+                  <td>—</td>
+                  <td id="docOverlapLine" class="num" dir="ltr">—</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <details id="letterFold" class="fold-sec letter-fold">
+              <summary data-text="docLetterHeading">Mall: Uppsägning av hyresavtal</summary>
+              <div class="fold-body">
+                <p class="doc-hint" data-text="docLetterHint"></p>
+                <pre id="docNoticeLetter" class="doc-letter" lang="sv" dir="ltr"></pre>
+              </div>
+            </details>
+          </article>
+        </details>
+
+        <p id="resultDisclaimer" class="disclaimer" data-text="disclaimer"></p>
+      </section>
+    </div>
+  </main>
+
+  <dialog aria-labelledby="guide">
+    <form method="dialog" class="dialog-head">
+      <h2 id="guide" data-text="help">Hjälp &amp; inställningar</h2>
+      <button id="close" aria-label="Stäng">×</button>
+    </form>
+
+    <div class="dialog-controls">
+      <label class="lang-wrap">
+        <span class="sr-only" data-text="language">Språk</span>
+        <select id="language" aria-label="Language"></select>
+      </label>
+      <button id="share" type="button" class="btn-secondary" data-text="share">Dela verktyget</button>
+    </div>
+
+    <div class="guide-body">
+      <h3 data-text="guideTitle">Om svenska uppsägningstider</h3>
+      <p data-text-html="guideSection1"></p>
+      <p data-text-html="guideSection2"></p>
+      <p data-text-html="guideSection3"></p>
+      <p class="disclaimer" data-text="disclaimer"></p>
+    </div>
+
     <!-- web:install -->
-    <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
+    <button id="update" type="button" data-text="checkUpdate" hidden>Sök efter uppdateringar och installera</button>
     <p data-text="browserUpdates"></p>
     <span id="updateStatus" role="status"></span>
     <a id="offline" href="./offline.html" download="se-uppsagning.html">
-      <span data-text="download">Download offline HTML</span> <small dir="ltr">Ctrl+S · ⌘S</small>
+      <span data-text="download">Ladda ner HTML för offlinebruk</span> <small dir="ltr">Ctrl+S · ⌘S</small>
     </a>
     <p data-text="downloadHelp"></p>
     <details id="versions">
-      <summary data-text="pastTitle">Version history</summary>
-      <div class="current-version"><span data-text="pastCurrent">Current version</span> <bdi id="activeVersion" dir="ltr"></bdi></div>
+      <summary data-text="pastTitle">Versionshistorik</summary>
+      <div class="current-version"><span data-text="pastCurrent">Nuvarande version</span> <bdi id="activeVersion" dir="ltr"></bdi></div>
       <p data-text="pastHint"></p>
       <p id="versionNotice" role="status" hidden></p>
       <ul id="pastVersions"></ul>
-      <button id="allVersions" type="button" data-text="pastAll" hidden>Show all versions</button>
+      <button id="allVersions" type="button" data-text="pastAll" hidden>Visa alla versioner</button>
     </details>
     <h3>iPhone / iPad</h3>
     <p data-text="installApple"></p>
     <h3>Android</h3>
     <p data-text="installAndroid"></p>
     <!-- /web:install -->
+
     <footer>
       <p data-text="author"></p>
       <div class="footer-links">
-        <a id="moreApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="moreApps">More apps by TaiOne ↗</a>
-        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=se-uppsagning&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <a id="moreApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="moreApps">Fler appar från TaiOne ↗</a>
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=se-uppsagning&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Rapportera fel / förslag / önskemål</a>
         <a href="./LICENSE" dir="ltr">© 2026 TaiOne · MIT License</a>
       </div>
     </footer>
   </dialog>
-  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+
+  <div id="toast" popover="manual" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button id="toastUndo" type="button" class="toast-undo" hidden data-text="undo">Ångra</button>
+  </div>
 </body>
 </html>

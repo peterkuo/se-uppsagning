@@ -9,6 +9,7 @@ import { isAllowedPreviewFile } from './preview.mjs';
 import { validateDirectoryNames } from './directory-names.mjs';
 
 const { messages, detectLanguage } = createRequire(import.meta.url)('../locales.js');
+const calc = createRequire(import.meta.url)('../calc.js');
 const read = file => readFileSync(file,'utf8').replaceAll('\r\n','\n');
 
 test('manual update instructions require a visible update control', () => {
@@ -19,17 +20,85 @@ test('manual update instructions require a visible update control', () => {
   assert.doesNotMatch(read('offline.html'), /data-text="(?:updates|browserUpdates|downloadHelp)"/);
 });
 
-test('18 languages, complete labels and primary language fallback', () => {
-  assert.equal(Object.keys(messages).length,18);
+test('(A) SE region-locked UI supports sv and en with safe fallback', () => {
+  assert.deepEqual(Object.keys(messages).sort(), ['en', 'sv']);
   for (const [lang, t] of Object.entries(messages)) {
-    assert.equal(detectLanguage([lang]),lang);
-    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(),lang+' '+field);
-    for (const [,field] of read('index.html').matchAll(/data-text="([^"]+)"/g)) assert.ok(t[field],field);
+    assert.equal(detectLanguage([lang]), lang);
+    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(), lang + ' ' + field);
+    for (const [, field] of read('index.html').matchAll(/data-text(?:-[a-z]+)?="([^"]+)"/g)) {
+      assert.ok(t[field], lang + ' missing ' + field);
+    }
   }
-  assert.equal(detectLanguage(['pl-PL','pt-BR']),'en');
-  assert.equal(detectLanguage(['zh-Hant-CN']),'zh-TW');
-  assert.equal(detectLanguage(['zh-Hans-HK']),'zh-CN');
-  assert.equal(detectLanguage([], 'fr-CA'),'fr');
+  assert.equal(detectLanguage(['sv-SE']), 'sv');
+  assert.equal(detectLanguage(['sv-FI']), 'sv');
+  assert.equal(detectLanguage(['pl-PL', 'sv-SE']), 'en');
+  assert.equal(detectLanguage(['zh-TW']), 'en');
+  assert.equal(detectLanguage([], 'sv-SE'), 'sv');
+});
+
+test('LAW_META and Swedish LAS + Jordabalken notice edge cases', () => {
+  const { LAW_META, isLawReviewDue, parseISODate, formatISODate, computeTenure, getLasEmployerMonths, addMonthsUTC, addCalendarMonthsFromMonthEnd, latestNoticeDateForMonthEnd, calculateSchedule, computeOverlapRentOre, buildSwedishNoticeText } = calc;
+  assert.equal(LAW_META.region, 'SE');
+  assert.ok(LAW_META.taxYear && LAW_META.effectiveFrom && LAW_META.reviewDue && LAW_META.authority && LAW_META.officialUrl);
+  assert.equal(isLawReviewDue(LAW_META, '2026-12-27'), false);
+  assert.equal(isLawReviewDue(LAW_META, '2027-01-01'), true);
+  assert.equal(read('index.html').includes('data-region="SE"'), true);
+
+  // Tenure brackets (LAS § 11): <2y=1, 2-4y=2, 4-6y=3, 6-8y=4, 8-10y=5, >=10y=6
+  assert.equal(getLasEmployerMonths(0), 1);
+  assert.equal(getLasEmployerMonths(1), 1);
+  assert.equal(getLasEmployerMonths(2), 2);
+  assert.equal(getLasEmployerMonths(4), 3);
+  assert.equal(getLasEmployerMonths(6), 4);
+  assert.equal(getLasEmployerMonths(8), 5);
+  assert.equal(getLasEmployerMonths(10), 6);
+  assert.equal(getLasEmployerMonths(15), 6);
+
+  // Boundary: 2024-03-16 to 2026-03-15 is 1y 11m (<2y) -> 1 mo; 2024-03-15 to 2026-03-15 -> 2y -> 2 mo
+  assert.equal(computeTenure(parseISODate('2024-03-16'), parseISODate('2026-03-15')).years, 1);
+  assert.equal(computeTenure(parseISODate('2024-03-15'), parseISODate('2026-03-15')).years, 2);
+
+  // Lag (1930:173) UTC end-of-month clamping & leap year
+  assert.equal(formatISODate(addMonthsUTC(parseISODate('2026-01-31'), 1)), '2026-02-28');
+  assert.equal(formatISODate(addMonthsUTC(parseISODate('2024-01-31'), 1)), '2024-02-29');
+  assert.equal(formatISODate(addMonthsUTC(parseISODate('2026-05-31'), 1)), '2026-06-30');
+  assert.equal(parseISODate('2026-02-30'), null);
+
+  // 12 kap. 4-5 §§ JB: 3 calendar months from nearest månadsskifte
+  assert.equal(formatISODate(addCalendarMonthsFromMonthEnd(parseISODate('2026-03-15'), 3)), '2026-06-30');
+  assert.equal(formatISODate(addCalendarMonthsFromMonthEnd(parseISODate('2026-03-31'), 3)), '2026-06-30');
+  assert.equal(formatISODate(addCalendarMonthsFromMonthEnd(parseISODate('2026-04-01'), 3)), '2026-07-31');
+  assert.equal(formatISODate(addCalendarMonthsFromMonthEnd(parseISODate('2023-11-10'), 3)), '2024-02-29');
+
+  // Cutoff alignment & integer öre overlap cost & decimal/invalidOrder guards
+  assert.equal(formatISODate(latestNoticeDateForMonthEnd(parseISODate('2026-06-15'), 3)), '2026-03-31');
+  const fullMonthOre = computeOverlapRentOre(parseISODate('2026-05-31'), parseISODate('2026-06-30'), 1200000);
+  assert.equal(fullMonthOre, 1200000);
+  assert.equal(calc.parseSekToOre('12500.50'), 1250050);
+  assert.equal(calc.parseSekToOre('12500,50'), 1250050);
+  const invalidRes = calculateSchedule({
+    initiator: 'employer',
+    empStart: '2026-05-01',
+    empNoticeDate: '2026-03-01',
+    leaseNoticeDate: '2026-03-01'
+  });
+  assert.equal(invalidRes.tenure.invalidOrder, true);
+  assert.equal(invalidRes.empEnd, null);
+  assert.equal(invalidRes.overlapDays, null);
+  const res = calculateSchedule({
+    initiator: 'employer',
+    empStart: '2021-03-01',
+    empNoticeDate: '2026-03-16',
+    leaseNoticeDate: '2026-03-20',
+    leaseType: 'hyresratt',
+    monthlyRentSek: '15000'
+  });
+  assert.equal(res.effectiveLasMonths, 3);
+  assert.equal(formatISODate(res.empEnd), '2026-06-16');
+  assert.equal(formatISODate(res.leaseEnd), '2026-06-30');
+  assert.equal(res.overlapDays, 14);
+  assert.equal(res.overlapRentOre, 700000);
+  assert.match(buildSwedishNoticeText({ tenantName: 'Erik', landlordName: 'Hem AB', aptAddress: 'Gata 1' }, res), /UPPSÄGNING AV HYRESAVTAL[\s\S]*2026-06-30/);
 });
 
 test('one portable file with same version and full license', () => {
@@ -107,9 +176,9 @@ test('Help distinguishes browser and installed updates from fixed offline files'
     assert.ok(t.updates.includes(t.checkUpdate) && t.downloadHelp.includes('HTML'));
     assert.ok(t.updates && t.browserUpdates && t.updates !== t.browserUpdates && t.fixedVersion.includes('HTML'));
   }
-  assert.equal(messages['zh-TW'].checkUpdate,'檢查更新並安裝');
+  assert.equal(messages.sv.checkUpdate, 'Sök efter uppdateringar och installera');
   assert.match(page, /<dialog\b(?:(?!<\/dialog>)[\s\S])*id="update"/);
-  assert.match(messages['zh-TW'].fixedVersion, /即使連網也不會自動更新/);
+  assert.match(messages.sv.fixedVersion, /uppdaterar aldrig sig själv/);
 });
 
 test('a download keeps the blank HTML for the displayed release', async () => {
@@ -200,13 +269,10 @@ test('reserve extra space below the top inset', () => {
   assert.match(css, /--top-gap:\s*[1-9]\d*px/);
 });
 
-test('localized public directory names', t => {
+test('localized public directory names (all 18 languages)', () => {
   const names = JSON.parse(read('tools/directory-names.json'));
-  assert.deepEqual(Object.keys(names).sort(), Object.keys(messages).sort());
-  if (Object.values(names).every(name => name === '')) {
-    return t.skip('Starter only. Fill all 18 names in tools/directory-names.json before publishing.');
-  }
-  validateDirectoryNames(names);
+  assert.equal(Object.keys(names).length, 18);
+  validateDirectoryNames(names, 'se-uppsagning');
 });
 
 test('browser launches advance independently from installed windows, including offline retries',async()=>{
