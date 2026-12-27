@@ -43,3 +43,11 @@
 | `id` | Hitung masa pemberitahuan kerja LAS § 11 Swedia (1–6 bulan) dan batas akhir sewa apartemen 3 bulan kalender di Swedia, lengkap dengan draf surat cetak A4. |
 | `vi` | Tính thời hạn báo trước nghỉ việc theo luật LAS § 11 Thụy Điển (1–6 tháng) và hạn trả nhà 3 tháng dương lịch (áp dụng tại Thụy Điển), dùng ngoại tuyến. |
 | `th` | คำนวณระยะเวลาแจ้งเลิกจ้างตามกฎหมาย LAS § 11 ของสวีเดน (1–6 เดือน) และวันสิ้นสุดสัญญาเช่าห้องพัก 3 เดือนปฏิทิน พร้อมแบบฟอร์มหนังสือบอกเลิกภาษาสวีเดน (สวีเดน) |
+
+## GitHub 發布紀錄（GH 發布員）
+- **發布時間**：2026-12-27T15:35:06.205Z
+- **GitHub 儲存庫**：https://github.com/peterkuo/se-uppsagning（Public，分支 `main`）
+- **Pages 來源**：`main` 根目錄（`/`）
+- **正式網址**：https://peterkuo.github.io/se-uppsagning/
+- **發布版號**：v001
+- **公關佇列**：已透過 `publish-app.mjs se-uppsagning --sync --queue` 投遞至 `webApps` 待合批收錄。
